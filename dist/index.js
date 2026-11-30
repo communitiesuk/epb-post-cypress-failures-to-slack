@@ -2918,18 +2918,6 @@ class Methods extends eventemitter3_1.EventEmitter {
         test: bindApiCallWithOptionalArgument(this, 'api.test'),
     };
     assistant = {
-        search: {
-            /**
-             * @description Searches messages, files, channels and users across your Slack organization.
-             * @see {@link https://docs.slack.dev/reference/methods/assistant.search.context `assistant.search.context` API reference}.
-             */
-            context: bindApiCall(this, 'assistant.search.context'),
-            /**
-             * @description Returns search capabilities on a given team.
-             * @see {@link https://docs.slack.dev/reference/methods/assistant.search.info `assistant.search.info` API reference}.
-             */
-            info: bindApiCallWithOptionalArgument(this, 'assistant.search.info'),
-        },
         threads: {
             /**
              * @description Set loading status to indicate that the app is building a response.
@@ -2965,22 +2953,6 @@ class Methods extends eventemitter3_1.EventEmitter {
                  * @see {@link https://docs.slack.dev/reference/methods/apps.event.authorizations.list `apps.event.authorizations.list` API reference}.
                  */
                 list: bindApiCall(this, 'apps.event.authorizations.list'),
-            },
-        },
-        icon: {
-            /**
-             * @description Sets the app icon.
-             * @see {@link https://docs.slack.dev/reference/methods/apps.icon.set `apps.icon.set` API reference}.
-             */
-            set: bindApiCall(this, 'apps.icon.set'),
-        },
-        managed: {
-            permissions: {
-                /**
-                 * @description Set who can interact with a managed app.
-                 * @see {@link https://docs.slack.dev/reference/methods/apps.managed.permissions.set `apps.managed.permissions.set` API reference}.
-                 */
-                set: bindApiCall(this, 'apps.managed.permissions.set'),
             },
         },
         manifest: {
@@ -35831,34 +35803,28 @@ module.exports = walkSync;
 /***/ 3906:
 /***/ ((module) => {
 
-const attachAssetsToSlackThread = async (
-	screenshots,
-	slack,
-	streamAsset,
-	threadOpts,
-	debugLog = () => {}
-) => {
-	if (screenshots.length > 0) {
-		console.log('Uploading screenshots...')
+const attachAssetsToSlackThread = async (screenshots, slack, streamAsset, threadOpts, debugLog = () => {}) => {
+  if (screenshots.length > 0) {
+    console.log('Uploading screenshots...');
 
-		await Promise.all(
-			screenshots.map(async (screenshot) => {
-				debugLog(`Uploading ${screenshot}`)
+    await Promise.all(
+      screenshots.map(async (screenshot) => {
+        debugLog(`Uploading ${screenshot}`);
 
-				await slack.files.uploadV2({
-					filename: screenshot,
-					file: streamAsset(screenshot),
-					thread_ts: threadOpts.threadId,
-					channel_id: threadOpts.channelId
-				})
-			})
-		).catch((e) => console.log(e))
+        await slack.files.uploadV2({
+          filename: screenshot,
+          file: streamAsset(screenshot),
+          thread_ts: threadOpts.threadId,
+          channel_id: threadOpts.channelId,
+        });
+      }),
+    ).catch((e) => console.log(e));
 
-		console.log('...done!')
-	}
-}
+    console.log('...done!');
+  }
+};
 
-module.exports = attachAssetsToSlackThread
+module.exports = attachAssetsToSlackThread;
 
 
 /***/ }),
@@ -35868,66 +35834,66 @@ module.exports = attachAssetsToSlackThread
 
 /** Formats parsed failures as block components as per the Slack Block Kit @see https://api.slack.com/block-kit */
 const formatFailuresAsBlocks = (failures, messageText, screenshotCount) => {
-	const blocks = [
-		{
-			type: 'header',
-			text: {
-				type: 'plain_text',
-				text: `${messageText} (${failures.length} failure${failures.length === 1 ? '' : 's'})`
-			}
-		}
-	].concat(
-		failures.flatMap((failure) => [
-			{
-				type: 'context',
-				elements: [
-					{
-						type: 'mrkdwn',
-						text: '📄'
-					},
-					{
-						type: 'mrkdwn',
-						text: `*File*: *${failure.testFile}*`
-					}
-				]
-			},
-			{
-				type: 'section',
-				text: {
-					type: 'mrkdwn',
-					text: `*failed test*: ${failure.fullDescription}`
-				}
-			},
-			{
-				type: 'section',
-				text: {
-					type: 'mrkdwn',
-					text: `*message*: \`${failure.message.split('\n')[0].replace(/`/g, '')}\``
-				}
-			},
-			{
-				type: 'divider'
-			}
-		])
-	)
+  const blocks = [
+    {
+      type: 'header',
+      text: {
+        type: 'plain_text',
+        text: `${messageText} (${failures.length} failure${failures.length === 1 ? '' : 's'})`,
+      },
+    },
+  ].concat(
+    failures.flatMap((failure) => [
+      {
+        type: 'context',
+        elements: [
+          {
+            type: 'mrkdwn',
+            text: '📄',
+          },
+          {
+            type: 'mrkdwn',
+            text: `*File*: *${failure.testFile}*`,
+          },
+        ],
+      },
+      {
+        type: 'section',
+        text: {
+          type: 'mrkdwn',
+          text: `*failed test*: ${failure.fullDescription}`,
+        },
+      },
+      {
+        type: 'section',
+        text: {
+          type: 'mrkdwn',
+          text: `*message*: \`${failure.message.split('\n')[0].replace(/`/g, '')}\``,
+        },
+      },
+      {
+        type: 'divider',
+      },
+    ]),
+  );
 
-	if (screenshotCount > 0) {
-		blocks.push({
-			type: 'section',
-			text: {
-				type: 'mrkdwn',
-				text: `${screenshotCount === 1 ? 'One screenshot' : `${screenshotCount} screenshots`} in :thread:`
-			}
-		})
-	} else {
-		// pop off the last divider
-		blocks.pop()
-	}
+  if (screenshotCount > 0) {
+    blocks.push({
+      type: 'section',
+      text: {
+        type: 'mrkdwn',
+        text: `${screenshotCount === 1 ? 'One screenshot' : `${screenshotCount} screenshots`} in :thread:`,
+      },
+    });
+  } else {
+    // pop off the last divider
+    blocks.pop();
+  }
 
-	return blocks
-}
+  return blocks;
+};
 
-module.exports = formatFailuresAsBlocks
+module.exports = formatFailuresAsBlocks;
 
 
 /***/ }),
@@ -35936,20 +35902,17 @@ module.exports = formatFailuresAsBlocks
 /***/ ((module) => {
 
 const parseFailLog = (files) => {
-	return files.map(JSON.parse).map((failure) => ({
-		fullDescription: failure.testName,
-		message: failure.testError
-			.split('\n')
-			.filter(
-				(line) =>
-					line.length > 0 && !line.startsWith('Because this error occurred')
-			)
-			.join('\n'),
-		testFile: failure.specName.split('%2F').slice(1).join('/')
-	}))
-}
+  return files.map(JSON.parse).map((failure) => ({
+    fullDescription: failure.testName,
+    message: failure.testError
+      .split('\n')
+      .filter((line) => line.length > 0 && !line.startsWith('Because this error occurred'))
+      .join('\n'),
+    testFile: failure.specName.split('%2F').slice(1).join('/'),
+  }));
+};
 
-module.exports = parseFailLog
+module.exports = parseFailLog;
 
 
 /***/ }),
@@ -38874,7 +38837,7 @@ exports.unescape = unescape;
 /***/ ((module) => {
 
 "use strict";
-module.exports = /*#__PURE__*/JSON.parse('{"name":"@slack/web-api","version":"8.5.0","description":"Official library for using the Slack Platform\'s Web API","author":"Slack Technologies, LLC","license":"MIT","keywords":["slack","web-api","bot","client","http","api","proxy","rate-limiting","pagination"],"main":"dist/index.js","types":"./dist/index.d.ts","files":["dist/**/*"],"engines":{"node":">= 20","npm":">=9.6.4"},"repository":{"type":"git","url":"git+https://github.com/slackapi/node-slack-sdk.git"},"homepage":"https://docs.slack.dev/tools/node-slack-sdk/web-api/","publishConfig":{"access":"public"},"bugs":{"url":"https://github.com/slackapi/node-slack-sdk/issues"},"scripts":{"build":"npm run build:clean && tsc","build:clean":"shx rm -rf ./dist","docs":"npx typedoc --plugin typedoc-plugin-markdown","prepack":"npm run build","test":"npm run build && bash -c \'node --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results.xml --import tsx --test src/*.test.ts\'","test:coverage":"npm run build && node --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info --test-reporter=junit --test-reporter-destination=test-results.xml --import tsx --test src/*.test.ts","test:integration":"npm run build && node test/integration/commonjs-project/index.js && node test/integration/esm-project/index.mjs && npm run test:integration:ts","test:integration:ts":"cd test/integration/ts-4.7-project && npm i && npm run build","test:types":"tsd","watch":"npx nodemon --watch \'src\' --ext \'ts\' --exec npm run build"},"dependencies":{"@slack/logger":"^5.0.0","@slack/types":"^3.3.1","@types/node":">=20","@types/retry":"0.12.5","eventemitter3":"^5.0.1","p-queue":"^6.6.2","p-retry":"^4.6.2","retry":"^0.13.1"},"devDependencies":{"@types/busboy":"^1.5.5","@types/sinon":"^22.0.2","busboy":"^1","nock":"^14.0.17","sinon":"^22.1.0","tsd":"^0.33.0"},"tsd":{"directory":"test/types"}}');
+module.exports = /*#__PURE__*/JSON.parse('{"name":"@slack/web-api","version":"8.4.0","description":"Official library for using the Slack Platform\'s Web API","author":"Slack Technologies, LLC","license":"MIT","keywords":["slack","web-api","bot","client","http","api","proxy","rate-limiting","pagination"],"main":"dist/index.js","types":"./dist/index.d.ts","files":["dist/**/*"],"engines":{"node":">= 20","npm":">=9.6.4"},"repository":{"type":"git","url":"git+https://github.com/slackapi/node-slack-sdk.git"},"homepage":"https://docs.slack.dev/tools/node-slack-sdk/web-api/","publishConfig":{"access":"public"},"bugs":{"url":"https://github.com/slackapi/node-slack-sdk/issues"},"scripts":{"build":"npm run build:clean && tsc","build:clean":"shx rm -rf ./dist","docs":"npx typedoc --plugin typedoc-plugin-markdown","prepack":"npm run build","test":"npm run build && bash -c \'node --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results.xml --import tsx --test src/*.test.ts\'","test:coverage":"npm run build && node --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info --test-reporter=junit --test-reporter-destination=test-results.xml --import tsx --test src/*.test.ts","test:integration":"npm run build && node test/integration/commonjs-project/index.js && node test/integration/esm-project/index.mjs && npm run test:integration:ts","test:integration:ts":"cd test/integration/ts-4.7-project && npm i && npm run build","test:types":"tsd","watch":"npx nodemon --watch \'src\' --ext \'ts\' --exec npm run build"},"dependencies":{"@slack/logger":"^5.0.0","@slack/types":"^3.3.0","@types/node":">=20","@types/retry":"0.12.5","eventemitter3":"^5.0.1","p-queue":"^6.6.2","p-retry":"^4.6.2","retry":"^0.13.1"},"devDependencies":{"@types/busboy":"^1.5.5","@types/sinon":"^22.0.2","busboy":"^1","nock":"^14.0.17","sinon":"^22.1.0","tsd":"^0.33.0"},"tsd":{"directory":"test/types"}}');
 
 /***/ })
 
@@ -41921,72 +41884,64 @@ var parse_fail_log_default = /*#__PURE__*/__nccwpck_require__.n(parse_fail_log);
 
 // most @actions toolkit packages have async methods
 async function run() {
-	try {
-		const token = getInput('token')
-		const channel = getInput('channel')
-		const workdir = getInput('workdir') || 'cypress'
-		const messageText =
-			getInput('message-text') ||
-			'A Cypress test just finished. Errors follow. Any screenshots are in this thread'
+  try {
+    const token = getInput('token');
+    const channel = getInput('channel');
+    const workdir = getInput('workdir') || 'cypress';
+    const messageText =
+      getInput('message-text') ||
+      'A Cypress test just finished. Errors follow. Any screenshots are in this thread';
 
-		core_debug(`Token: ${token}`)
-		core_debug(`Channel: ${channel}`)
-		core_debug(`Message text: ${messageText}`)
+    core_debug(`Token: ${token}`);
+    core_debug(`Channel: ${channel}`);
+    core_debug(`Message text: ${messageText}`);
 
-		core_debug('Initializing slack SDK')
-		const slack = new dist.WebClient(getInput('token'))
-		core_debug('Slack SDK initialized successfully')
+    core_debug('Initializing slack SDK');
+    const slack = new dist.WebClient(getInput('token'));
+    core_debug('Slack SDK initialized successfully');
 
-		core_debug('Checking for screenshots from cypress')
-		const screenshots = walk_sync_dist_default()(workdir, {
-			globs: ['**/screenshots/**/*.png']
-		})
-		const logs = walk_sync_dist_default()(workdir, { globs: ['**/logs/*.json'] })
+    core_debug('Checking for screenshots from cypress');
+    const screenshots = walk_sync_dist_default()(workdir, {
+      globs: ['**/screenshots/**/*.png'],
+    });
+    const logs = walk_sync_dist_default()(workdir, { globs: ['**/logs/*.json'] });
 
-		info(`There were ${logs.length} errors based on the files present.`)
-		if (logs.length > 0) {
-			info(`The log files found were: ${logs.join(', ')}`)
-		} else {
-			core_debug('No failures found!')
-			setOutput('result', 'No failures logged found so no action taken!')
-			return
-		}
+    info(`There were ${logs.length} errors based on the files present.`);
+    if (logs.length > 0) {
+      info(`The log files found were: ${logs.join(', ')}`);
+    } else {
+      core_debug('No failures found!');
+      setOutput('result', 'No failures logged found so no action taken!');
+      return;
+    }
 
-		const failures = parse_fail_log_default()(
-			logs.map((path) => (0,external_node_fs_.readFileSync)(`${workdir}/${path}`))
-		)
+    const failures = parse_fail_log_default()(logs.map((path) => (0,external_node_fs_.readFileSync)(`${workdir}/${path}`)));
 
-		const failureBlocks = format_failures_as_blocks_default()(
-			failures,
-			messageText,
-			screenshots.length
-		)
+    const failureBlocks = format_failures_as_blocks_default()(failures, messageText, screenshots.length);
 
-		const result = await slack.chat.postMessage({
-			text: messageText,
-			blocks: failureBlocks,
-			channel
-		})
+    const result = await slack.chat.postMessage({
+      text: messageText,
+      blocks: failureBlocks,
+      channel,
+    });
 
-		const { ts: threadId, channel: channelId } = result
+    const { ts: threadId, channel: channelId } = result;
 
-		await attach_assets_to_slack_thread_default()(
-			screenshots,
-			slack,
-			(asset) => (0,external_node_fs_.createReadStream)(`${workdir}/${asset}`),
-			{ threadId, channelId },
-			core_debug
-		)
+    await attach_assets_to_slack_thread_default()(
+      screenshots,
+      slack,
+      (asset) => (0,external_node_fs_.createReadStream)(`${workdir}/${asset}`),
+      { threadId, channelId },
+      core_debug,
+    );
 
-		info(
-			`Failure messages and any screenshots have now been sent to your \`${channel}\` channel in Slack!`
-		)
-	} catch (error) {
-		setFailed(error.message)
-	}
+    info(`Failure messages and any screenshots have now been sent to your \`${channel}\` channel in Slack!`);
+  } catch (error) {
+    setFailed(error.message);
+  }
 }
 
-run()
+run();
 
 })();
 
