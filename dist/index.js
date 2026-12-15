@@ -741,7 +741,8 @@ class WebClient extends methods_1.Methods {
         }
         if (this.token && !headers.Authorization)
             headers.Authorization = `Bearer ${this.token}`;
-        this.fetchFn = fetch ?? globalThis.fetch;
+        const resolvedFetch = fetch ?? globalThis.fetch;
+        this.fetchFn = (input, init) => resolvedFetch(input, init);
         this.timeout = timeout;
         this.defaultHeaders = { 'User-Agent': (0, instrument_1.getUserAgent)(), Accept: 'application/json', ...headers };
         this.logger.debug('initialized');
@@ -984,16 +985,17 @@ class WebClient extends methods_1.Methods {
      * @returns An array of file upload entries
      */
     async getAllFileUploads(options) {
-        let fileUploads = [];
+        (0, file_upload_1.handleUnreadFileStreamErrors)(options);
+        const fileUploads = [];
         // add single file data to uploads if file or content exists at the top level
         if ('file' in options || 'content' in options) {
-            fileUploads.push(await (0, file_upload_1.getFileUploadJob)(options, this.logger));
+            fileUploads.push((0, file_upload_1.getFileUploadJob)(options, this.logger));
         }
         // add multiple files data when file_uploads is supplied
         if ('file_uploads' in options) {
-            fileUploads = fileUploads.concat(await (0, file_upload_1.getMultipleFileUploadJobs)(options, this.logger));
+            fileUploads.push((0, file_upload_1.getMultipleFileUploadJobs)(options, this.logger));
         }
-        return fileUploads;
+        return (await Promise.all(fileUploads)).flat();
     }
     /**
      * Low-level function to make a single API request. handles queuing, retries, and http-level errors
@@ -1016,7 +1018,7 @@ class WebClient extends methods_1.Methods {
                     method: 'POST',
                     headers: allHeaders,
                     body: serializedBody,
-                    redirect: 'error',
+                    redirect: 'manual',
                     signal,
                 });
                 this.logger.debug('http response received');
@@ -1641,6 +1643,7 @@ exports.WebAPIFileUploadReadFileDataError = WebAPIFileUploadReadFileDataError;
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.getFileUploadJob = getFileUploadJob;
 exports.getMultipleFileUploadJobs = getMultipleFileUploadJobs;
+exports.handleUnreadFileStreamErrors = handleUnreadFileStreamErrors;
 exports.getFileData = getFileData;
 exports.getFileDataLength = getFileDataLength;
 exports.getFileDataAsStream = getFileDataAsStream;
@@ -1732,7 +1735,7 @@ async function getFileUploadJob(options, logger) {
 async function getMultipleFileUploadJobs(options, logger) {
     if ('file_uploads' in options) {
         // go through each file_upload and create a job for it
-        return Promise.all(options.file_uploads.map((upload) => {
+        return Promise.all(options.file_uploads.map(async (upload) => {
             // ensure no omitted properties included in files_upload entry
             // these properties are valid only at the top-level, not
             // inside file_uploads.
@@ -1772,6 +1775,22 @@ async function getMultipleFileUploadJobs(options, logger) {
     }
     throw new Error(buildFilesUploadMissingMessage());
 }
+function handleUnreadFileStreamErrors(options) {
+    const uploads = [options];
+    if ('file_uploads' in options && Array.isArray(options.file_uploads)) {
+        uploads.push(...options.file_uploads);
+    }
+    for (const upload of uploads) {
+        if (typeof upload === 'object' &&
+            upload !== null &&
+            'file' in upload &&
+            upload.file instanceof node_stream_1.Readable &&
+            !upload.file.listeners('error').includes(ignoreUnreadFileStreamError)) {
+            upload.file.once('error', ignoreUnreadFileStreamError);
+        }
+    }
+}
+function ignoreUnreadFileStreamError() { }
 // Helpers to build the FileUploadJob
 /**
  * Returns a single file upload's data
@@ -1830,6 +1849,12 @@ async function getFileDataAsStream(readable) {
             else {
                 reject(Error('No data in supplied file'));
             }
+        });
+        // without this listener a failing stream is an uncaught exception and the promise never settles
+        readable.on('error', (err) => {
+            reject(new errors_1.WebAPIFileUploadReadFileDataError(`Unable to read file data from the supplied stream: ${err.message}`, {
+                cause: err,
+            }));
         });
     });
 }
@@ -3419,6 +3444,16 @@ class Methods extends eventemitter3_1.EventEmitter {
     };
     entity = {
         /**
+         * @description Acknowledge a comment post, edit, or delete on a Work Object.
+         * @see {@link https://docs.slack.dev/reference/methods/entity.acknowledgeCommentAction `entity.acknowledgeCommentAction` API reference}.
+         */
+        acknowledgeCommentAction: bindApiCall(this, 'entity.acknowledgeCommentAction'),
+        /**
+         * @description Provide comments for work objects.
+         * @see {@link https://docs.slack.dev/reference/methods/entity.presentComments `entity.presentComments` API reference}.
+         */
+        presentComments: bindApiCall(this, 'entity.presentComments'),
+        /**
          * @description Provide information about the entity to be displayed in the flexpane.
          * @see {@link https://docs.slack.dev/reference/methods/entity.presentDetails}
          */
@@ -3551,6 +3586,13 @@ class Methods extends eventemitter3_1.EventEmitter {
              * @see {@link https://docs.slack.dev/reference/methods/oauth.v2.exchange `oauth.v2.exchange` API reference}.
              */
             exchange: bindApiCall(this, 'oauth.v2.exchange'),
+            user: {
+                /**
+                 * @description Exchanges a temporary OAuth verifier code for a user access token.
+                 * @see {@link https://docs.slack.dev/reference/methods/oauth.v2.user.access `oauth.v2.user.access` API reference}.
+                 */
+                access: bindApiCallWithOptionalArgument(this, 'oauth.v2.user.access'),
+            },
         },
     };
     openid = {
@@ -3660,6 +3702,57 @@ class Methods extends eventemitter3_1.EventEmitter {
         messages: bindApiCall(this, 'search.messages'),
     };
     slackbot = {
+        skillSets: {
+            /**
+             * @description Creates an empty, private Slackbot skill set and attempts to add it to the caller's library.
+             * @see {@link https://docs.slack.dev/reference/methods/slackbot.skillSets.create `slackbot.skillSets.create` API reference}.
+             */
+            create: bindApiCall(this, 'slackbot.skillSets.create'),
+            /**
+             * @description Deletes a Slackbot skill set. The skills in it, and their library entries, are kept.
+             * @see {@link https://docs.slack.dev/reference/methods/slackbot.skillSets.delete `slackbot.skillSets.delete` API reference}.
+             */
+            delete: bindApiCall(this, 'slackbot.skillSets.delete'),
+            /**
+             * @description Returns one Slackbot skill set and the skills in it, in display order.
+             * @see {@link https://docs.slack.dev/reference/methods/slackbot.skillSets.info `slackbot.skillSets.info` API reference}.
+             */
+            info: bindApiCall(this, 'slackbot.skillSets.info'),
+            items: {
+                /**
+                 * @description Adds skills to a Slackbot skill set.
+                 * @see {@link https://docs.slack.dev/reference/methods/slackbot.skillSets.items.add `slackbot.skillSets.items.add` API reference}.
+                 */
+                add: bindApiCall(this, 'slackbot.skillSets.items.add'),
+                /**
+                 * @description Removes skills from a Slackbot skill set.
+                 * @see {@link https://docs.slack.dev/reference/methods/slackbot.skillSets.items.remove `slackbot.skillSets.items.remove` API reference}.
+                 */
+                remove: bindApiCall(this, 'slackbot.skillSets.items.remove'),
+            },
+            library: {
+                /**
+                 * @description Adds a Slackbot skill set to the caller's library.
+                 * @see {@link https://docs.slack.dev/reference/methods/slackbot.skillSets.library.add `slackbot.skillSets.library.add` API reference}.
+                 */
+                add: bindApiCall(this, 'slackbot.skillSets.library.add'),
+                /**
+                 * @description Removes a Slackbot skill set from the caller's library.
+                 * @see {@link https://docs.slack.dev/reference/methods/slackbot.skillSets.library.remove `slackbot.skillSets.library.remove` API reference}.
+                 */
+                remove: bindApiCall(this, 'slackbot.skillSets.library.remove'),
+            },
+            /**
+             * @description Lists Slackbot skill sets from the caller's point of view. The skills in each set are not included.
+             * @see {@link https://docs.slack.dev/reference/methods/slackbot.skillSets.list `slackbot.skillSets.list` API reference}.
+             */
+            list: bindApiCallWithOptionalArgument(this, 'slackbot.skillSets.list'),
+            /**
+             * @description Changes a Slackbot skill set's display name or description.
+             * @see {@link https://docs.slack.dev/reference/methods/slackbot.skillSets.update `slackbot.skillSets.update` API reference}.
+             */
+            update: bindApiCall(this, 'slackbot.skillSets.update'),
+        },
         skills: {
             /**
              * @description Creates a skill from markdown instructions, or turns an existing canvas the caller owns into a skill.
@@ -38865,7 +38958,7 @@ exports.unescape = unescape;
 /***/ ((module) => {
 
 "use strict";
-module.exports = /*#__PURE__*/JSON.parse('{"name":"@slack/web-api","version":"8.5.0","description":"Official library for using the Slack Platform\'s Web API","author":"Slack Technologies, LLC","license":"MIT","keywords":["slack","web-api","bot","client","http","api","proxy","rate-limiting","pagination"],"main":"dist/index.js","types":"./dist/index.d.ts","files":["dist/**/*"],"engines":{"node":">= 20","npm":">=9.6.4"},"repository":{"type":"git","url":"git+https://github.com/slackapi/node-slack-sdk.git"},"homepage":"https://docs.slack.dev/tools/node-slack-sdk/web-api/","publishConfig":{"access":"public"},"bugs":{"url":"https://github.com/slackapi/node-slack-sdk/issues"},"scripts":{"build":"npm run build:clean && tsc","build:clean":"shx rm -rf ./dist","docs":"npx typedoc --plugin typedoc-plugin-markdown","prepack":"npm run build","test":"npm run build && bash -c \'node --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results.xml --import tsx --test src/*.test.ts\'","test:coverage":"npm run build && node --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info --test-reporter=junit --test-reporter-destination=test-results.xml --import tsx --test src/*.test.ts","test:integration":"npm run build && node test/integration/commonjs-project/index.js && node test/integration/esm-project/index.mjs && npm run test:integration:ts","test:integration:ts":"cd test/integration/ts-4.7-project && npm i && npm run build","test:types":"tsd","watch":"npx nodemon --watch \'src\' --ext \'ts\' --exec npm run build"},"dependencies":{"@slack/logger":"^5.0.0","@slack/types":"^3.3.1","@types/node":">=20","@types/retry":"0.12.5","eventemitter3":"^5.0.1","p-queue":"^6.6.2","p-retry":"^4.6.2","retry":"^0.13.1"},"devDependencies":{"@types/busboy":"^1.5.5","@types/sinon":"^22.0.2","busboy":"^1","nock":"^14.0.17","sinon":"^22.1.0","tsd":"^0.33.0"},"tsd":{"directory":"test/types"}}');
+module.exports = /*#__PURE__*/JSON.parse('{"name":"@slack/web-api","version":"8.6.0","description":"Official library for using the Slack Platform\'s Web API","author":"Slack Technologies, LLC","license":"MIT","keywords":["slack","web-api","bot","client","http","api","proxy","rate-limiting","pagination"],"main":"dist/index.js","types":"./dist/index.d.ts","files":["dist/**/*"],"engines":{"node":">= 20","npm":">=9.6.4"},"repository":{"type":"git","url":"git+https://github.com/slackapi/node-slack-sdk.git"},"homepage":"https://docs.slack.dev/tools/node-slack-sdk/web-api/","publishConfig":{"access":"public"},"bugs":{"url":"https://github.com/slackapi/node-slack-sdk/issues"},"scripts":{"build":"npm run build:clean && tsc","build:clean":"shx rm -rf ./dist","docs":"npx typedoc --plugin typedoc-plugin-markdown","prepack":"npm run build","test":"npm run build && bash -c \'node --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results.xml --import tsx --test src/*.test.ts\'","test:coverage":"npm run build && node --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info --test-reporter=junit --test-reporter-destination=test-results.xml --import tsx --test src/*.test.ts","test:integration":"npm run build && node test/integration/commonjs-project/index.js && node test/integration/esm-project/index.mjs && npm run test:integration:ts","test:integration:ts":"cd test/integration/ts-4.7-project && npm i && npm run build","test:types":"tsd","watch":"npx nodemon --watch \'src\' --ext \'ts\' --exec npm run build"},"dependencies":{"@slack/logger":"^5.0.0","@slack/types":"^3.3.1","@types/node":">=20","@types/retry":"0.12.5","eventemitter3":"^5.0.1","p-queue":"^6.6.2","p-retry":"^4.6.2","retry":"^0.13.1"},"devDependencies":{"@types/busboy":"^1.5.5","@types/sinon":"^22.0.2","busboy":"^1","nock":"^14.0.17","sinon":"^22.1.0","tsd":"^0.33.0"},"tsd":{"directory":"test/types"}}');
 
 /***/ })
 
