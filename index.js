@@ -1,7 +1,7 @@
-import { createReadStream, readFileSync } from 'node:fs';
+import { createReadStream, readdirSync, readFileSync } from 'node:fs';
+import { matchesGlob } from 'node:path';
 import * as core from '@actions/core';
 import { WebClient } from '@slack/web-api';
-import walkSync from 'walk-sync';
 import attachAssetsToSlackThread from './src/attach-assets-to-slack-thread';
 import formatFailuresAsBlocks from './src/format-failures-as-blocks';
 import parseFailLog from './src/parse-fail-log';
@@ -25,11 +25,12 @@ async function run() {
     core.debug('Slack SDK initialized successfully');
 
     core.debug('Checking for screenshots from cypress');
-    const screenshots = walkSync(workdir, {
-      globs: ['**/screenshots/**/*.png'],
-    });
-    const logs = walkSync(workdir, { globs: ['**/logs/*.json'] });
-
+    const screenshots = readdirSync(workdir, { recursive: true })
+      .filter((path) => matchesGlob(path, '**/screenshots/**/*.png'))
+      .sort();
+    const logs = readdirSync(workdir, { recursive: true })
+      .filter((path) => matchesGlob(path, '**/logs/*.json'))
+      .sort();
     core.info(`There were ${logs.length} errors based on the files present.`);
     if (logs.length > 0) {
       core.info(`The log files found were: ${logs.join(', ')}`);

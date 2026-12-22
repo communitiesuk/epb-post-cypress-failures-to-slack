@@ -1,14 +1,14 @@
-const walkSync = require('walk-sync');
-const { readFileSync } = require('node:fs');
-const path = require('node:path');
+const { readdirSync, readFileSync } = require('node:fs');
+const { resolve, matchesGlob } = require('node:path');
 const parseFailLog = require('../src/parse-fail-log');
 
 test('it successfully parses fail log files into failure objects', () => {
   expect(
     parseFailLog(
-      walkSync(__dirname, { globs: ['**/fixtures/failures/*.json'] }).map((filePath) =>
-        readFileSync(path.resolve(__dirname, filePath)),
-      ),
+      readdirSync(__dirname, { recursive: true })
+        .filter((path) => matchesGlob(path, '**/fixtures/failures/*.json'))
+        .sort()
+        .map((filePath) => readFileSync(resolve(__dirname, filePath))),
     ),
   ).toEqual([
     {
